@@ -172,48 +172,7 @@ class Window {
     }
 
     func focus() {
-        if let altTabWindow = altTabWindow() {
-            App.shared.activate(ignoringOtherApps: true)
-            altTabWindow.makeKeyAndOrderFront(nil)
-            Windows.previewFocusedWindowIfNeeded()
-        } else if isWindowlessApp || cgWindowId == nil || Preferences.onlyShowApplications() {
-            if let bundleUrl = application.bundleURL, isWindowlessApp {
-                if (try? NSWorkspace.shared.launchApplication(at: bundleUrl, configuration: [:])) == nil {
-                    application.runningApplication.activate(options: .activateAllWindows)
-                }
-            } else {
-                application.runningApplication.activate(options: .activateAllWindows)
-            }
-            Windows.previewFocusedWindowIfNeeded()
-        } else {
-            // macOS bug: when switching to a System Preferences window in another space, it switches to that space,
-            // but quickly switches back to another window in that space
-            // You can reproduce this buggy behaviour by clicking on the dock icon, proving it's an OS bug
-            BackgroundWork.accessibilityCommandsQueue.addOperation { [weak self] in
-                guard let self else { return }
-                var psn = ProcessSerialNumber()
-                GetProcessForPID(self.application.pid, &psn)
-                _SLPSSetFrontProcessWithOptions(&psn, self.cgWindowId!, SLPSMode.userGenerated.rawValue)
-                self.makeKeyWindow(&psn)
-                try? self.axUiElement!.focusWindow()
-                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {
-                    Windows.previewFocusedWindowIfNeeded()
-                }
-            }
-        }
-    }
-
-    /// The following function was ported from https://github.com/Hammerspoon/hammerspoon/issues/370#issuecomment-545545468
-    private func makeKeyWindow(_ psn: inout ProcessSerialNumber) -> Void {
-        var bytes = [UInt8](repeating: 0, count: 0xf8)
-        bytes[0x04] = 0xf8
-        bytes[0x3a] = 0x10
-        memcpy(&bytes[0x3c], &cgWindowId, MemoryLayout<UInt32>.size)
-        memset(&bytes[0x20], 0xff, 0x10)
-        bytes[0x08] = 0x01
-        SLPSPostEventRecordTo(&psn, &bytes)
-        bytes[0x08] = 0x02
-        SLPSPostEventRecordTo(&psn, &bytes)
+        WindowSwitcher.focus(self)
     }
 
     // for some windows (e.g. Slack), the AX API doesn't return a title; we try CG API; finally we resort to the app name
@@ -274,7 +233,7 @@ class Window {
         return false
     }
 
-    private func altTabWindow() -> NSWindow? {
+    func altTabWindow() -> NSWindow? {
         if application.bundleURL == App.bundleURL, let cgWindowId {
             return App.app.window(withWindowNumber: Int(cgWindowId))
         }
